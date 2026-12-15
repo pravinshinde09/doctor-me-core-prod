@@ -1,0 +1,5 @@
+-r requirements-cli.txt
+pytest==9.1.1
+fakeredis==2.41.0
+ruff==0.14.4
+pip-audit==2.9.0

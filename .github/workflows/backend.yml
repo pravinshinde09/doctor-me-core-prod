@@ -1,0 +1,52 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+        cache: 'pip'
+
+    - name: Install dependencies
+      run: pip install -r requirements-dev.txt
+
+    # Tests mock all external services; no secrets are needed or used.
+    - name: Run tests
+      run: python -m pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v4
+
+    # Same image Render builds; catches Dockerfile/dependency breakage before deploy.
+    - name: Build image
+      run: docker build -t doctor-me-core .
+
+    - name: Smoke test /healthz
+      run: |
+        docker run -d --name app -p 10000:10000 -e OPENROUTER_API_KEY=dummy doctor-me-core
+        for i in $(seq 1 30); do
+          curl -fs http://localhost:10000/healthz && exit 0
+          sleep 2
+        done
+        docker logs app
+        exit 1

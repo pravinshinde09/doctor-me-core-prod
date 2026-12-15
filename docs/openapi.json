@@ -1,0 +1,711 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Doctor Me Core API",
+    "version": "1.1.0",
+    "description": "Authenticated health tracking API. Protected endpoints require a Firebase ID token."
+  },
+  "servers": [
+    { "url": "http://127.0.0.1:5000", "description": "Local development" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Firebase ID token"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string" },
+          "code": { "type": "string" },
+          "details": { "type": "array", "items": { "type": "object" } }
+        }
+      },
+      "ChatRequest": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": { "type": "string", "maxLength": 2000 },
+          "history": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "required": ["role", "content"],
+              "properties": {
+                "role": { "type": "string", "enum": ["user", "assistant"] },
+                "content": { "type": "string", "maxLength": 2000 }
+              }
+            }
+          },
+          "language": { "type": "string", "enum": ["en", "hi"], "default": "en" },
+          "personalize": { "type": "boolean", "default": true }
+        },
+        "additionalProperties": true
+      },
+      "SymptomRequest": {
+        "type": "object",
+        "required": ["symptomType"],
+        "properties": {
+          "symptomType": { "type": "string" },
+          "severity": { "type": "integer", "minimum": 0, "maximum": 10 },
+          "severityWord": { "type": "string", "enum": ["mild", "moderate", "severe"] },
+          "onset": { "type": "string", "enum": ["sudden", "gradual"] },
+          "durationBucket": { "type": "string", "enum": ["today", "days_2_3", "more_than_week"] },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string", "maxLength": 500 },
+          "source": { "type": "string", "enum": ["manual", "chatbot", "daily_report"], "default": "manual" }
+        },
+        "anyOf": [
+          { "required": ["severity"] },
+          { "required": ["severityWord"] }
+        ],
+        "additionalProperties": false
+      },
+      "SymptomPatch": {
+        "type": "object",
+        "properties": {
+          "ended": { "type": "boolean" },
+          "severity": { "type": "integer", "minimum": 0, "maximum": 10 },
+          "notes": { "type": "string", "maxLength": 500 }
+        },
+        "additionalProperties": false
+      },
+      "HydrationRequest": {
+        "type": "object",
+        "required": ["amountMl"],
+        "properties": {
+          "amountMl": { "type": "integer", "minimum": 1, "maximum": 5000 },
+          "loggedAt": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "ActivityRequest": {
+        "type": "object",
+        "required": ["activityType", "minutes"],
+        "properties": {
+          "activityType": { "type": "string", "enum": ["walk", "exercise", "yoga", "sport", "other", "none"] },
+          "minutes": { "type": "integer", "minimum": 0, "maximum": 600 },
+          "loggedAt": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "FoodDetectionRequest": {
+        "type": "object",
+        "required": ["imageBase64"],
+        "properties": {
+          "imageBase64": { "type": "string", "maxLength": 2800000 },
+          "imageType": { "type": "string", "enum": ["jpeg", "png"], "default": "jpeg" }
+        },
+        "additionalProperties": true
+      },
+      "AddMealRequest": {
+        "type": "object",
+        "properties": {
+          "mealType": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "snacks"] },
+          "meal": { "type": "string" },
+          "food": { "type": "string" },
+          "quantity": { "oneOf": [{ "type": "string" }, { "type": "number" }] },
+          "unit": { "type": "string" },
+          "detectionId": { "type": "string" },
+          "imageBase64": { "type": "string", "maxLength": 2800000 },
+          "imageType": { "type": "string", "enum": ["jpeg", "png"] },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "skipped": { "type": "boolean" }
+        },
+        "additionalProperties": true
+      },
+      "AnalysisRequest": {
+        "type": "object",
+        "properties": {
+          "date": { "type": "string", "format": "date" },
+          "symptomIds": { "type": "array", "maxItems": 10, "items": { "type": "string" } },
+          "locale": { "type": "string", "enum": ["en", "hi"] }
+        },
+        "additionalProperties": true
+      },
+      "PredictionFeedback": {
+        "type": "object",
+        "required": ["feedback"],
+        "properties": {
+          "feedback": { "type": "string", "enum": ["helpful", "not_helpful"], "nullable": true }
+        },
+        "additionalProperties": false
+      },
+      "ConsentRequest": {
+        "type": "object",
+        "required": ["accept"],
+        "properties": { "accept": { "type": "boolean", "enum": [true] } },
+        "additionalProperties": false
+      },
+      "DeleteAccountRequest": {
+        "type": "object",
+        "required": ["confirm"],
+        "properties": { "confirm": { "type": "string", "enum": ["DELETE"] } },
+        "additionalProperties": false
+      },
+      "JsonObject": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "requestBodies": {
+      "Chat": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChatRequest" } } }
+      },
+      "Symptom": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SymptomRequest" } } }
+      },
+      "SymptomPatch": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SymptomPatch" } } }
+      },
+      "Hydration": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HydrationRequest" } } }
+      },
+      "Activity": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ActivityRequest" } } }
+      },
+      "Analysis": {
+        "required": false,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnalysisRequest" } } }
+      },
+      "Feedback": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PredictionFeedback" } } }
+      },
+      "Consent": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConsentRequest" } } }
+      },
+      "DeleteAccount": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeleteAccountRequest" } } }
+      },
+      "GenericJson": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JsonObject" } } }
+      },
+      "FoodDetection": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodDetectionRequest" } } }
+      },
+      "AddMeal": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddMealRequest" } } }
+      }
+    },
+    "parameters": {
+      "Date": {
+        "name": "date",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "format": "date" },
+        "description": "Local date in YYYY-MM-DD format; defaults to today."
+      },
+      "EntryId": {
+        "name": "entry_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string" }
+      },
+      "PatternId": {
+        "name": "pattern_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string" }
+      },
+      "PredictionId": {
+        "name": "prediction_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string" }
+      }
+    },
+    "responses": {
+      "Ok": {
+        "description": "Successful response",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JsonObject" } } }
+      },
+      "Created": {
+        "description": "Resource created",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JsonObject" } } }
+      },
+      "BadRequest": {
+        "description": "Invalid request",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Unauthorized": {
+        "description": "Missing or invalid Firebase ID token",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Forbidden": {
+        "description": "Forbidden or consent required",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "NotFound": {
+        "description": "Resource not found",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "TooLarge": {
+        "description": "Request body exceeds the allowed size",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "RateLimited": {
+        "description": "Rate limit or daily quota exceeded",
+        "headers": {
+          "Retry-After": {
+            "schema": { "type": "integer" },
+            "description": "Seconds until another request is allowed."
+          }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Unavailable": {
+        "description": "External service unavailable",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "ServerError": {
+        "description": "Unexpected server error",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    }
+  },
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenApiSpec",
+        "summary": "Get the OpenAPI specification",
+        "security": [],
+        "responses": { "200": { "description": "OpenAPI 3.0 JSON document" } }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "operationId": "getLiveness",
+        "summary": "Liveness probe",
+        "security": [],
+        "responses": { "200": { "description": "Service is alive" } }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "getReadiness",
+        "summary": "Readiness probe",
+        "security": [],
+        "responses": {
+          "200": { "description": "Firestore is ready. When Redis is configured, \"redis\" is \"ok\" or \"unavailable\" (the Firestore fallback is used)" },
+          "503": { "description": "Firebase or Firestore is unavailable" }
+        }
+      }
+    },
+    "/chat": {
+      "post": {
+        "operationId": "chat",
+        "summary": "Chat with the health assistant",
+        "requestBody": { "$ref": "#/components/requestBodies/Chat" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    },
+    "/chat/stream": {
+      "post": {
+        "operationId": "chatStream",
+        "summary": "Chat with the health assistant, receiving the reply as it is written",
+        "description": "Same request body as /chat. A 200 reply is text/event-stream: `delta` events ({\"text\": str}, pieces of the reply in order), then `done` ({\"personalized\": bool}), or `error` ({\"error\": str}) if the reply failed part-way, in which case the partial reply must be discarded. Problems found before the reply starts are ordinary JSON error responses, as for /chat.",
+        "requestBody": { "$ref": "#/components/requestBodies/Chat" },
+        "responses": {
+          "200": { "description": "Server-sent events", "content": { "text/event-stream": { "schema": { "type": "string" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    },
+    "/analyze": {
+      "post": {
+        "operationId": "generateDailyNote",
+        "summary": "Generate a daily health note",
+        "requestBody": { "$ref": "#/components/requestBodies/FoodDetection" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    },
+    "/summary": {
+      "get": {
+        "operationId": "getSummary",
+        "summary": "Get a health summary",
+        "parameters": [
+          { "name": "period", "in": "query", "required": false, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    },
+    "/api/detect-food": {
+      "post": {
+        "operationId": "detectFood",
+        "summary": "Identify food from an image",
+        "requestBody": { "$ref": "#/components/requestBodies/AddMeal" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "422": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/add-meal": {
+      "post": {
+        "operationId": "addMeal",
+        "summary": "Add a meal",
+        "requestBody": { "$ref": "#/components/requestBodies/GenericJson" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "422": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/meal-summary": {
+      "get": {
+        "operationId": "getMealSummary",
+        "summary": "Get meal nutrient totals",
+        "parameters": [
+          { "name": "period", "in": "query", "required": false, "schema": { "type": "string", "enum": ["today", "yesterday", "last_7_days", "last_30_days"] } }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    },
+    "/api/health/symptoms": {
+      "get": {
+        "operationId": "listSymptoms",
+        "summary": "List symptoms for a local date and active symptoms",
+        "parameters": [{ "$ref": "#/components/parameters/Date" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "addSymptom",
+        "summary": "Record a symptom",
+        "requestBody": { "$ref": "#/components/requestBodies/Symptom" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/health/symptoms/{entry_id}": {
+      "patch": {
+        "operationId": "updateSymptom",
+        "summary": "Update an active symptom",
+        "parameters": [{ "$ref": "#/components/parameters/EntryId" }],
+        "requestBody": { "$ref": "#/components/requestBodies/SymptomPatch" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/health/hydration": {
+      "get": {
+        "operationId": "listHydration",
+        "summary": "List hydration entries for a local date",
+        "parameters": [{ "$ref": "#/components/parameters/Date" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "addHydration",
+        "summary": "Record water intake",
+        "requestBody": { "$ref": "#/components/requestBodies/Hydration" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/health/hydration/{entry_id}": {
+      "delete": {
+        "operationId": "deleteHydration",
+        "summary": "Delete a hydration entry",
+        "parameters": [{ "$ref": "#/components/parameters/EntryId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/health/activities": {
+      "get": {
+        "operationId": "listActivities",
+        "summary": "List activities for a local date",
+        "parameters": [{ "$ref": "#/components/parameters/Date" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "addActivity",
+        "summary": "Record an activity",
+        "requestBody": { "$ref": "#/components/requestBodies/Activity" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/health/activities/{entry_id}": {
+      "delete": {
+        "operationId": "deleteActivity",
+        "summary": "Delete an activity",
+        "parameters": [{ "$ref": "#/components/parameters/EntryId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/health/today": {
+      "get": {
+        "operationId": "getTodaySummary",
+        "summary": "Get a daily summary",
+        "parameters": [{ "$ref": "#/components/parameters/Date" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/health/history": {
+      "get": {
+        "operationId": "getHealthHistory",
+        "summary": "Get daily summaries and an aggregate",
+        "parameters": [
+          { "name": "from", "in": "query", "required": false, "schema": { "type": "string", "format": "date" } },
+          { "name": "to", "in": "query", "required": false, "schema": { "type": "string", "format": "date" } },
+          { "name": "days", "in": "query", "required": false, "schema": { "type": "integer", "default": 7 } }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/health/patterns": {
+      "get": {
+        "operationId": "listPatterns",
+        "summary": "List observed trigger-symptom associations",
+        "parameters": [
+          { "name": "symptom", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "status", "in": "query", "required": false, "schema": { "type": "string", "enum": ["active", "all"] } },
+          { "name": "refresh", "in": "query", "required": false, "schema": { "type": "boolean" } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/health/patterns/{pattern_id}/dismiss": {
+      "post": {
+        "operationId": "dismissPattern",
+        "summary": "Dismiss a pattern",
+        "parameters": [{ "$ref": "#/components/parameters/PatternId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/health/patterns/{pattern_id}/restore": {
+      "post": {
+        "operationId": "restorePattern",
+        "summary": "Restore a dismissed pattern",
+        "parameters": [{ "$ref": "#/components/parameters/PatternId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/health/analyze": {
+      "post": {
+        "operationId": "analyzeHealth",
+        "summary": "Generate a consent-based health analysis",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 100 }
+          }
+        ],
+        "requestBody": { "$ref": "#/components/requestBodies/Analysis" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "Equivalent analysis is already running" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    },
+    "/api/health/predictions": {
+      "get": {
+        "operationId": "listPredictions",
+        "summary": "List saved predictions",
+        "parameters": [
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "default": 20, "minimum": 1, "maximum": 50 } },
+          { "name": "cursor", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/health/predictions/{prediction_id}": {
+      "get": {
+        "operationId": "getPrediction",
+        "summary": "Get a saved prediction",
+        "parameters": [{ "$ref": "#/components/parameters/PredictionId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/health/predictions/{prediction_id}/feedback": {
+      "post": {
+        "operationId": "submitPredictionFeedback",
+        "summary": "Submit feedback for a prediction",
+        "parameters": [{ "$ref": "#/components/parameters/PredictionId" }],
+        "requestBody": { "$ref": "#/components/requestBodies/Feedback" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/account/consent": {
+      "get": {
+        "operationId": "getConsent",
+        "summary": "Get current AI consent status",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "acceptConsent",
+        "summary": "Accept the current AI consent",
+        "requestBody": { "$ref": "#/components/requestBodies/Consent" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "delete": {
+        "operationId": "withdrawConsent",
+        "summary": "Withdraw AI consent",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/account/export": {
+      "get": {
+        "operationId": "exportAccountData",
+        "summary": "Export the authenticated user's data",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    },
+    "/api/account": {
+      "delete": {
+        "operationId": "deleteAccount",
+        "summary": "Permanently delete the account and its data",
+        "description": "Requires a recent sign-in and explicit DELETE confirmation.",
+        "requestBody": { "$ref": "#/components/requestBodies/DeleteAccount" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    }
+  }
+}

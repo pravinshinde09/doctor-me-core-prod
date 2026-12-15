@@ -1,0 +1,6 @@
+# Offline CLI tools only (doctor_me/cli). The API never imports these,
+# so they are left out of the production image.
+-r requirements.txt
+pandas==3.0.6
+numpy==2.5.3
+scikit-learn==1.9.1

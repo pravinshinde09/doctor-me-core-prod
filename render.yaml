@@ -1,0 +1,73 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repo.
+# Builds the Dockerfile in this repo. Secrets (sync: false) are entered in the
+# dashboard on first deploy, never committed.
+services:
+  - type: web
+    name: doctor-me-core
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /readyz
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      # Gunicorn workers. Keep 1 on the free plan (512 MB).
+      - key: WEB_CONCURRENCY
+        value: "1"
+      # Threads per worker. Requests mostly wait on the AI and Firestore.
+      - key: GUNICORN_THREADS
+        value: "16"
+      # "true" only while `python -m migrations.run all` shows no writes (checked 2026-12-10).
+      - key: LEGACY_DATA_MIGRATED
+        value: "true"
+      # Chat, analysis and meal nutrition. Eval 2026-12-10: same score as
+      # nemotron-3.5-super-vl (11/12) at about half the latency (p50 2.8 s vs 4.9 s).
+      # It reads text only; food photos keep LLM_VISION_MODEL (super-vl).
+      - key: LLM_MODEL
+        value: nvidia/nemotron-3.5-lightning:free
+      # Tried in order when the model fails. Both Gemma free models answered 429
+      # (rate-limited upstream) on 2026-12-10, so super-vl comes first.
+      - key: LLM_FALLBACK_MODELS
+        value: nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free
+      # Comma-separated browser origins (Flutter web), e.g. https://app.example.com
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      # Paste the full Firebase service-account key JSON here.
+      # Alternative: add a Secret File named serviceAccountKey.json and set
+      # GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/serviceAccountKey.json instead.
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      # AI rate-limit counters (Firestore is used if Redis is down).
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: doctor-me-redis
+          property: connectionString
+
+  # Redis-compatible store for rate-limit counters. The free plan keeps data in
+  # memory only, which is fine: counters are short-lived.
+  - type: keyvalue
+    name: doctor-me-redis
+    plan: free
+    maxmemoryPolicy: volatile-lru
+    ipAllowList: []   # internal connections from Render services only
+
+  - type: cron
+    name: doctor-me-retention
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    schedule: "0 3 * * *"
+    dockerCommand: "python -m maintenance.purge --apply"
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: LOG_RETENTION_DAYS
+        value: "90"
+      - key: AI_RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
