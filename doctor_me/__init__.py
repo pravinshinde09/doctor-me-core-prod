@@ -56,11 +56,28 @@ def create_app(overrides=None):
     # Only listed origins (plus localhost in development) may call the API from a browser.
     CORS(app, origins=config.cors_origins())
     register_request_hooks(app)
+    _register_security_headers(app)
     _register_size_limit(app)
     register_cache_invalidation(app)
     register_error_handlers(app)
     register_blueprints(app)
     return app
+
+
+def _register_security_headers(app):
+    @app.after_request
+    def add_security_headers(response):
+        # A JSON API: nothing may be sniffed as HTML, framed, or kept in a cache
+        # (answers hold health data). A route's own Cache-Control (the chat stream) is kept.
+        headers = response.headers
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        headers.setdefault("Referrer-Policy", "no-referrer")
+        headers.setdefault("Cache-Control", "no-store")
+        if not config.IS_DEVELOPMENT:
+            headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
 
 
 def _register_size_limit(app):

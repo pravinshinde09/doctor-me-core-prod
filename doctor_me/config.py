@@ -168,6 +168,8 @@ AI_RATE_LIMIT_WINDOW_SECONDS = _int_env("AI_RATE_LIMIT_WINDOW_SECONDS", 60)
 AI_RATE_LIMIT_CHAT = _int_env("AI_RATE_LIMIT_CHAT", 20)
 AI_RATE_LIMIT_MEAL = _int_env("AI_RATE_LIMIT_MEAL", 10)
 AI_RATE_LIMIT_IMAGE = _int_env("AI_RATE_LIMIT_IMAGE", 5)
+# Daily note (/analyze): one request can make several AI calls (one per meal).
+AI_RATE_LIMIT_NOTE = _int_env("AI_RATE_LIMIT_NOTE", 3)
 
 # ================= REDIS (optional) =================
 # When set, AI rate-limit counters live in Redis (fast, self-expiring keys);

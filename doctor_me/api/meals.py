@@ -1,4 +1,5 @@
 import logging
+import math
 from datetime import timedelta
 
 from flask import Blueprint, g, jsonify, request
@@ -23,6 +24,12 @@ meal_bp = Blueprint("meal", __name__)
 # ~2 MB image after base64 encoding (the app should compress before upload).
 MAX_IMAGE_BASE64_CHARS = 2_800_000
 IMAGE_TYPES = ("jpeg", "png")
+# Typed meals. The food name, unit and quantity go into the AI prompt and the shared cache key.
+MAX_FOOD_CHARS = 100
+MAX_UNIT_CHARS = 20
+MAX_QUANTITY_CHARS = 20
+MAX_QUANTITY = 100_000
+MAX_DETECTION_ID_CHARS = 100
 DETECTION_TTL = timedelta(hours=24)
 
 
@@ -33,6 +40,25 @@ def _image_error(image_base64, image_type):
         return jsonify({"error": "Image too large (max 2 MB)"}), 413
     if image_type not in IMAGE_TYPES:
         return jsonify({"error": "imageType must be jpeg or png"}), 400
+    return None
+
+
+def _meal_input_error(food, quantity, unit, detection_id):
+    """Message for the first invalid field, or None."""
+    if not isinstance(food, str) or len(food) > MAX_FOOD_CHARS:
+        return f"food must be text of at most {MAX_FOOD_CHARS} characters"
+    if not isinstance(unit, str) or len(unit) > MAX_UNIT_CHARS:
+        return f"unit must be text of at most {MAX_UNIT_CHARS} characters"
+    if isinstance(quantity, bool) or not isinstance(quantity, (str, int, float)) \
+            or (isinstance(quantity, str) and len(quantity) > MAX_QUANTITY_CHARS):
+        return "quantity must be a number or short text"
+    number = timeutil.to_number(quantity)
+    if number is not None and not (math.isfinite(number) and 0 <= number <= MAX_QUANTITY):
+        return f"quantity must be between 0 and {MAX_QUANTITY}"
+    if detection_id is not None and not (isinstance(detection_id, str)
+                                         and 0 < len(detection_id) <= MAX_DETECTION_ID_CHARS
+                                         and "/" not in detection_id):
+        return "detectionId is invalid"
     return None
 
 
@@ -114,10 +140,14 @@ def add_meal():
             entry_id = save_meal(user_id, meal_type, None, 0, None, {}, tags=[], skipped=True)
             return jsonify({"success": True, "id": entry_id, "skipped": True})
 
-        food = (data.get("food") or "").strip()
+        food = data.get("food") or ""
         quantity = data.get("quantity", "1")
         unit = data.get("unit") or "serving"
-        detection_id = data.get("detectionId")
+        detection_id = data.get("detectionId") or None
+        input_error = _meal_input_error(food, quantity, unit, detection_id)
+        if input_error:
+            return jsonify({"error": input_error}), 400
+        food = food.strip()
         image_base64 = data.get("imageBase64")
         detected_by_ai = False
 

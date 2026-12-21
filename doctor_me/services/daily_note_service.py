@@ -6,6 +6,10 @@ from typing import Any, Dict, List
 
 from doctor_me.integrations.llm_client import call_llm, classify_meal_with_llm
 
+# Each meal is classified by its own AI call, so a request may list only a day's worth.
+DAILY_NOTE_MAX_MEALS = 8
+DAILY_NOTE_MAX_FOOD_CHARS = 100
+
 
 def _is_missing(value: Any) -> bool:
     """None or NaN (json.loads accepts NaN; numpy floats are float subclasses)."""
@@ -94,14 +98,14 @@ def _format_event_summary(event: Any, fields: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _summarize_meals(row: Dict[str, Any]) -> List[Dict[str, Any]]:
-    meals = _safe_list(row.get("meals", []))
+    meals = _safe_list(row.get("meals", []))[:DAILY_NOTE_MAX_MEALS]
     meal_summaries: List[Dict[str, Any]] = []
 
     for meal in meals:
         if not isinstance(meal, dict):
             meal = {"food_name": meal}
 
-        food_name = str(_event_value(meal, "food_name", "name", "item", default="")).strip()
+        food_name = str(_event_value(meal, "food_name", "name", "item", default="")).strip()[:DAILY_NOTE_MAX_FOOD_CHARS]
         meal_summaries.append(
             {
                 "meal_type": _event_value(meal, "meal_type", "type", default=""),

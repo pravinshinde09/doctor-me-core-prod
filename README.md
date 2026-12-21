@@ -98,9 +98,9 @@ users; only a hash of the food text and the nutrients are stored. Each user's ti
 (`TIMEZONE_CACHE_SECONDS`, default 300) and the Firebase revoked/disabled check
 (`AUTH_REVOCATION_CACHE_SECONDS`, default 300) are also reused from Redis, so a
 revoked session or disabled account is refused within that time. Defaults are 20 chat
-requests, 10 meal requests, and 5 image requests per 60 seconds. Configure
-`AI_RATE_LIMIT_WINDOW_SECONDS`, `AI_RATE_LIMIT_CHAT`, `AI_RATE_LIMIT_MEAL`, and
-`AI_RATE_LIMIT_IMAGE` when needed. Responses include an `X-Request-ID` header
+requests, 10 meal requests, 5 image requests and 3 daily notes (`/analyze`) per 60 seconds. Configure
+`AI_RATE_LIMIT_WINDOW_SECONDS`, `AI_RATE_LIMIT_CHAT`, `AI_RATE_LIMIT_MEAL`,
+`AI_RATE_LIMIT_IMAGE`, and `AI_RATE_LIMIT_NOTE` when needed. Responses include an `X-Request-ID` header
 for troubleshooting; request logs are emitted as JSON with latency and status.
 
 The deployed Render cron job runs `python -m maintenance.purge --apply` daily
